@@ -1322,6 +1322,8 @@ pub struct IommuState {
     domains: DomainsState,
     #[serde(default)]
     probe_size: u32,
+    #[serde(default)]
+    bypass: Option<bool>,
 }
 
 fn restore_domain_mappings(entries: Vec<(u64, Mapping)>) -> io::Result<BTreeMap<u64, Mapping>> {
@@ -1368,6 +1370,7 @@ impl Iommu {
         access_platform_enabled: bool,
         state: Option<IommuState>,
     ) -> io::Result<(Self, Arc<IommuMapping>)> {
+        let bypass = state.as_ref().and_then(|s| s.bypass).unwrap_or(true);
         let (mut avail_features, acked_features, endpoints, domains, paused, restored_probe_size) =
             if let Some(state) = state {
                 info!("Restoring virtio-iommu {id}");
@@ -1419,7 +1422,7 @@ impl Iommu {
         let mut config = VirtioIommuConfig {
             page_size_mask: VIRTIO_IOMMU_PAGE_SIZE_MASK,
             probe_size: PROBE_PROP_SIZE * (1 + reserved_regions.len() as u32),
-            bypass: 1,
+            bypass: u8::from(bypass),
             ..Default::default()
         };
 
@@ -1439,7 +1442,7 @@ impl Iommu {
         let mapping = Arc::new(IommuMapping {
             endpoints: Arc::new(RwLock::new(endpoints)),
             domains: Arc::new(RwLock::new(domains)),
-            bypass: AtomicBool::new(true),
+            bypass: AtomicBool::new(bypass),
             msi_iova_space,
         });
 
@@ -1495,6 +1498,7 @@ impl Iommu {
                 })
                 .collect(),
             probe_size: self.config.probe_size,
+            bypass: Some(self.mapping.bypass.load(Ordering::Acquire)),
         }
     }
 
@@ -1742,6 +1746,28 @@ mod tests {
         iommu.write_config(offset, &[0]);
         assert_eq!(iommu.config.bypass, 0);
         assert!(!iommu.mapping.bypass.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn restore_preserves_bypass() {
+        let mut iommu = new_iommu();
+        iommu.ack_features(1u64 << super::VIRTIO_IOMMU_F_BYPASS_CONFIG);
+        iommu.write_config(offset_of!(VirtioIommuConfig, bypass) as u64, &[0]);
+
+        let (restored, mapping) = Iommu::new(
+            "test-iommu-restore".to_string(),
+            SeccompAction::Allow,
+            EventFd::new(EFD_NONBLOCK).unwrap(),
+            (0, 0),
+            Vec::new(),
+            GuestMemory::from_ranges(&[(GuestAddress(0), 0x10000)]).unwrap(),
+            64,
+            false,
+            Some(iommu.state()),
+        )
+        .unwrap();
+        assert_eq!(restored.config.bypass, 0);
+        assert!(!mapping.bypass.load(Ordering::Acquire));
     }
 
     /// Tests removing a mapping works and releases the ref.
@@ -2167,6 +2193,7 @@ mod tests {
                 endpoints: vec![(0, 0)],
                 domains: vec![(0, (entries, false))],
                 probe_size: base_state.probe_size,
+                bypass: base_state.bypass,
             };
             Iommu::new(
                 "test-iommu-restore".to_string(),

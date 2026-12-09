@@ -1499,14 +1499,6 @@ impl Iommu {
     }
 
     fn update_bypass(&mut self) {
-        // Use bypass from config if VIRTIO_IOMMU_F_BYPASS_CONFIG has been negotiated
-        if !self
-            .common
-            .feature_acked(VIRTIO_IOMMU_F_BYPASS_CONFIG.into())
-        {
-            return;
-        }
-
         let bypass = self.config.bypass == 1;
         info!("Updating bypass mode to {bypass}");
         self.mapping.bypass.store(bypass, Ordering::Release);
@@ -1576,6 +1568,14 @@ impl VirtioDevice for Iommu {
                 offset,
                 data.len()
             );
+            return;
+        }
+
+        if !self
+            .common
+            .feature_acked(VIRTIO_IOMMU_F_BYPASS_CONFIG.into())
+        {
+            warn!("Ignoring bypass write without VIRTIO_IOMMU_F_BYPASS_CONFIG");
             return;
         }
 
@@ -1662,6 +1662,7 @@ impl Migratable for Iommu {}
 mod tests {
     use std::collections::BTreeMap;
     use std::io;
+    use std::mem::offset_of;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex, RwLock, Weak};
 
@@ -1679,8 +1680,9 @@ mod tests {
         Domain, EndpointId, Error, ExternalMapping, ExternalMappings, Iommu, IommuMapping, Mapping,
         Request, VIRTIO_IOMMU_S_DEVERR, VIRTIO_IOMMU_S_INVAL, VIRTIO_IOMMU_S_NOENT,
         VIRTIO_IOMMU_S_OK, VIRTIO_IOMMU_S_RANGE, VIRTIO_IOMMU_T_ATTACH, VIRTIO_IOMMU_T_DETACH,
-        VIRTIO_IOMMU_T_MAP, VIRTIO_IOMMU_T_UNMAP, VirtioIommuReqAttach, VirtioIommuReqDetach,
-        VirtioIommuReqHead, VirtioIommuReqMap, VirtioIommuReqTail, VirtioIommuReqUnmap,
+        VIRTIO_IOMMU_T_MAP, VIRTIO_IOMMU_T_UNMAP, VirtioIommuConfig, VirtioIommuReqAttach,
+        VirtioIommuReqDetach, VirtioIommuReqHead, VirtioIommuReqMap, VirtioIommuReqTail,
+        VirtioIommuReqUnmap,
     };
     use crate::{DmaRemapping, GuestMemory, VirtioDevice};
 
@@ -1726,6 +1728,20 @@ mod tests {
         iommu.reset();
         assert_eq!(iommu.config.bypass, 1);
         assert!(iommu.mapping.bypass.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn bypass_write_requires_bypass_config_feature() {
+        let mut iommu = new_iommu();
+        let offset = offset_of!(VirtioIommuConfig, bypass) as u64;
+        iommu.write_config(offset, &[0]);
+        assert_eq!(iommu.config.bypass, 1);
+        assert!(iommu.mapping.bypass.load(Ordering::Acquire));
+
+        iommu.ack_features(1u64 << super::VIRTIO_IOMMU_F_BYPASS_CONFIG);
+        iommu.write_config(offset, &[0]);
+        assert_eq!(iommu.config.bypass, 0);
+        assert!(!iommu.mapping.bypass.load(Ordering::Acquire));
     }
 
     /// Tests removing a mapping works and releases the ref.

@@ -1419,6 +1419,7 @@ impl Iommu {
         let mut config = VirtioIommuConfig {
             page_size_mask: VIRTIO_IOMMU_PAGE_SIZE_MASK,
             probe_size: PROBE_PROP_SIZE * (1 + reserved_regions.len() as u32),
+            bypass: 1,
             ..Default::default()
         };
 
@@ -1661,7 +1662,7 @@ impl Migratable for Iommu {}
 mod tests {
     use std::collections::BTreeMap;
     use std::io;
-    use std::sync::atomic::AtomicBool;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex, RwLock, Weak};
 
     use seccompiler::SeccompAction;
@@ -1681,7 +1682,7 @@ mod tests {
         VIRTIO_IOMMU_T_MAP, VIRTIO_IOMMU_T_UNMAP, VirtioIommuReqAttach, VirtioIommuReqDetach,
         VirtioIommuReqHead, VirtioIommuReqMap, VirtioIommuReqTail, VirtioIommuReqUnmap,
     };
-    use crate::{DmaRemapping, GuestMemory};
+    use crate::{DmaRemapping, GuestMemory, VirtioDevice};
 
     /// Test stub for VfioDmaMapping.
     struct MockMapping;
@@ -1714,6 +1715,24 @@ mod tests {
         )
         .unwrap();
         iommu
+    }
+
+    #[test]
+    fn initial_config_presents_bypass() {
+        let mut iommu = new_iommu();
+        let bypass_offset =
+            (&raw const iommu.config.bypass as u64) - (&raw const iommu.config as u64);
+        let read_bypass = |iommu: &Iommu| {
+            let mut data = [0u8; 1];
+            iommu.read_config(bypass_offset, &mut data);
+            data[0]
+        };
+
+        assert_eq!(read_bypass(&iommu), 1);
+        assert!(iommu.mapping.bypass.load(Ordering::Acquire));
+
+        iommu.reset();
+        assert_eq!(read_bypass(&iommu), 1);
     }
 
     /// Tests removing a mapping works and releases the ref.

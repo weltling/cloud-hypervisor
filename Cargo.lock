@@ -599,7 +599,7 @@ dependencies = [
  "getrandom 0.4.3",
  "hypervisor",
  "iommufd-bindings",
- "iommufd-ioctls",
+ "iommufd-ioctls 0.5.0",
  "libc",
  "linux-loader",
  "log",
@@ -1047,6 +1047,19 @@ name = "iommufd-ioctls"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "848d491b399f8551129347bb949870eb3eee2b390e435dc29570a902e166f353"
+dependencies = [
+ "iommufd-bindings",
+ "libc",
+ "log",
+ "thiserror",
+ "vmm-sys-util",
+]
+
+[[package]]
+name = "iommufd-ioctls"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fe100490a9ee57e6d2e0240585f60b196da478179a5b8325992877e9900e7083"
 dependencies = [
  "iommufd-bindings",
  "libc",
@@ -1521,7 +1534,7 @@ dependencies = [
  "anyhow",
  "base64",
  "hypervisor",
- "iommufd-ioctls",
+ "iommufd-ioctls 0.5.0",
  "libc",
  "log",
  "serde",
@@ -2344,7 +2357,7 @@ dependencies = [
  "bitflags 2.13.2",
  "byteorder",
  "iommufd-bindings",
- "iommufd-ioctls",
+ "iommufd-ioctls 0.4.0",
  "kvm-bindings",
  "kvm-ioctls",
  "libc",
@@ -2583,7 +2596,7 @@ dependencies = [
  "hypervisor",
  "igvm",
  "igvm_defs",
- "iommufd-ioctls",
+ "iommufd-ioctls 0.5.0",
  "landlock",
  "libc",
  "linux-loader",

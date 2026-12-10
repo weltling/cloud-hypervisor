@@ -998,7 +998,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       VILLAIN_REPO: https://github.com/weltling/virt-villain.git
-      VILLAIN_REF: v2.0.1
+      VILLAIN_REF: main
     steps:
       - name: Code checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1022,8 +1022,7 @@ jobs:
         id: villain-src
         run: |
           set -eufo pipefail
-          git clone "$VILLAIN_REPO" virt-villain
-          git -C virt-villain checkout "$VILLAIN_REF"
+          git clone --branch "$VILLAIN_REF" "$VILLAIN_REPO" virt-villain
           echo "sha=$(git -C virt-villain rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Cache virt-villain build
         id: villain-cache
@@ -1042,15 +1041,25 @@ jobs:
         working-directory: virt-villain
         run: |
           set -eufo pipefail
-          mkdir -p villain-logs
-          sudo ./run virtio \
-            --vmm "${GITHUB_WORKSPACE}/target/release/cloud-hypervisor" \
-            --kernel "${RUNNER_TEMP}/vmlinux-x86_64" \
-            --blk-queues 2 --net-queues 2 --cpus 2 --memory 256M \
-            --order=fast \
-            --jobs 4 --batch 10 --timeout 45 --retries 2 --log-dir villain-logs \
-            --format junit --output villain-logs/results.xml \
-            | tee villain-logs/run.out
+          git apply "${GITHUB_WORKSPACE}/.github/virt-villain-attempt-logs.patch"
+          mkdir -p villain-logs/attempts
+          vmm="${GITHUB_WORKSPACE}/target/release/cloud-hypervisor"
+          kernel="${RUNNER_TEMP}/vmlinux-x86_64"
+          {
+            printf 'Cloud Hypervisor revision: %s\n' "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)"
+            printf 'Virt Villain revision: %s\n' "$(git rev-parse HEAD)"
+            "$vmm" --version
+            sha256sum "$kernel"
+          } | tee villain-logs/environment.txt
+          (
+            set -x
+            sudo env VIRT_VILLAIN_ATTEMPT_LOG_DIR=villain-logs/attempts \
+              ./run virtio --vmm "$vmm" --kernel "$kernel" \
+              --blk-queues 2 --net-queues 2 --cpus 2 --memory 256M \
+              --order=fast \
+              --jobs 4 --batch 10 --timeout 45 --retries 2 -v --log-dir villain-logs \
+              --format junit --output villain-logs/results.xml
+          ) 2>&1 | tee villain-logs/run.out
       - name: Publish results to run summary
         if: always()
         working-directory: virt-villain
@@ -1065,6 +1074,9 @@ jobs:
               echo 'no results (suite did not produce output)'
             fi
             echo '```'
+            if [ -d villain-logs/attempts ]; then
+              echo 'The virt-villain-logs artifact includes individual attempt logs under attempts/.'
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload virt-villain logs
         if: always()

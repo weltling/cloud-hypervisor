@@ -669,11 +669,6 @@ impl VirtioPciDevice {
         driver_status == ready_bits && (driver_status & DEVICE_FAILED as u8) == 0
     }
 
-    /// Determines if the driver has requested the device (re)init / reset itself
-    fn is_driver_init(&self) -> bool {
-        self.common_config.driver_status.load(Ordering::SeqCst) == DEVICE_INIT as u8
-    }
-
     fn add_pci_capabilities(
         &mut self,
         device_config_size: u64,
@@ -1282,7 +1277,7 @@ impl PciDevice for VirtioPciDevice {
 
         // The driver requested a reset by writing 0 to device_status. Per the
         // virtio spec this is permitted at any point in initialisation.
-        if self.is_driver_init() {
+        if offset == COMMON_CONFIG_BAR_OFFSET + 0x14 && data == [DEVICE_INIT as u8] {
             if self.device_activated.swap(false, Ordering::SeqCst) {
                 let mut device = self.device.lock().unwrap();
                 device.reset();
@@ -1728,6 +1723,48 @@ mod tests {
         // Writing 0 to device_status requests a device reset.
         dev.write_bar(0, COMMON_CONFIG_BAR_OFFSET + 0x14, &[0]);
         assert_eq!(dev.interrupt_status.load(Ordering::Acquire), 0);
+    }
+
+    #[test]
+    fn device_reset_preserves_subsequent_feature_selection() {
+        let mut dev = make_virtio_pci_device();
+        dev.write_bar(
+            VIRTIO_CONFIG_BAR_INDEX,
+            COMMON_CONFIG_BAR_OFFSET + 0x14,
+            &[DEVICE_ACKNOWLEDGE as u8],
+        );
+        dev.write_bar(
+            VIRTIO_CONFIG_BAR_INDEX,
+            COMMON_CONFIG_BAR_OFFSET,
+            &1u32.to_le_bytes(),
+        );
+
+        for _ in 0..2 {
+            dev.write_bar(
+                VIRTIO_CONFIG_BAR_INDEX,
+                COMMON_CONFIG_BAR_OFFSET + 0x14,
+                &[0],
+            );
+            let mut selected = [0; 4];
+            dev.read_bar(
+                VIRTIO_CONFIG_BAR_INDEX,
+                COMMON_CONFIG_BAR_OFFSET,
+                &mut selected,
+            );
+            assert_eq!(u32::from_le_bytes(selected), 0);
+
+            dev.write_bar(
+                VIRTIO_CONFIG_BAR_INDEX,
+                COMMON_CONFIG_BAR_OFFSET,
+                &1u32.to_le_bytes(),
+            );
+            dev.read_bar(
+                VIRTIO_CONFIG_BAR_INDEX,
+                COMMON_CONFIG_BAR_OFFSET,
+                &mut selected,
+            );
+            assert_eq!(u32::from_le_bytes(selected), 1);
+        }
     }
 
     #[test]

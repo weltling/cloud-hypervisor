@@ -1,0 +1,23 @@
+diff --git a/lib/python/virtio/runner.py b/lib/python/virtio/runner.py
+--- a/lib/python/virtio/runner.py
++++ b/lib/python/virtio/runner.py
+@@ -246,8 +246,17 @@ def run_test(backend, kernel, test_name, timeout, verbose=0, console=False,
+     Returns a list of (name, status, output) tuples.
+     """
+     with ExitStack() as cleanup:
+-        return _run_test(backend, kernel, test_name, timeout, verbose, console,
+-                         disk_format, opts, stop, cleanup)
++        results = _run_test(backend, kernel, test_name, timeout, verbose, console,
++                            disk_format, opts, stop, cleanup)
++        log_dir = os.environ.get("VIRT_VILLAIN_ATTEMPT_LOG_DIR")
++        if log_dir and results:
++            path = Path(log_dir) / f"{results[0][0]}-{time.time_ns()}.log"
++            with path.open("x", encoding="utf-8") as log:
++                for name, status, _ in results:
++                    print(f"[{status}] {name}", file=log)
++                log.write("\n")
++                log.write(results[0][2] or "")
++        return results
+
+
+ def _run_test(backend, kernel, test_name, timeout, verbose, console,

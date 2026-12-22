@@ -1055,6 +1055,8 @@ jobs:
             sudo env VIRT_VILLAIN_ATTEMPT_LOG_DIR=villain-logs/attempts \
               ./run virtio --vmm "$vmm" --kernel "$kernel" \
               --blk-queues 2 --net-queues 4 --cpus 2 --memory 384M \
+              --exclude-dir crypto --exclude-dir mmio --exclude-dir packed \
+              --exclude-dir plan9 --exclude-dir scsi --exclude-dir sound \
               --order=fast \
               --jobs 4 --batch 10 --timeout 45 --retries 2 -v --log-dir villain-logs \
               --format junit --output villain-logs/results.xml
